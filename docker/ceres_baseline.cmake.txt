@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(bal_ceres CXX)
+set(CMAKE_CXX_STANDARD 17)
+find_package(Ceres REQUIRED)
+add_executable(bal_ceres bal_ceres.cc)
+target_link_libraries(bal_ceres Ceres::ceres)
+install(TARGETS bal_ceres DESTINATION bin)

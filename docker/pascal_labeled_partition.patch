@@ -1,0 +1,45 @@
+--- a/symforce/caspar/source/runtime/memops.cuh
++++ b/symforce/caspar/source/runtime/memops.cuh
+@@ -18,6 +18,33 @@
+ 
+ // READ INDEXED
+ namespace caspar {
++
++/**
++ * cg::labeled_partition needs compute capability 7.0. Same partition for older devices, where the
++ * threads of a warp run in lockstep: find the threads with the same label, one label at a time.
++ */
++struct MaskGroup : cg::coalesced_group {
++  __forceinline__ __device__ explicit MaskGroup(const uint mask) : cg::coalesced_group(mask) {}
++};
++
++__forceinline__ __device__ cg::coalesced_group LabeledPartition(const uint label) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ < 700
++  const uint active = __activemask();
++  uint remaining = active;
++  uint own = 0;
++  while (remaining != 0) {
++    const bool mine = __shfl_sync(active, label, __ffs(remaining) - 1) == label;
++    const uint same = __ballot_sync(active, mine);
++    if (mine) {
++      own = same;
++    }
++    remaining &= ~same;
++  }
++  return MaskGroup(own);
++#else
++  return cg::labeled_partition(cg::coalesced_threads(), label);
++#endif
++}
+ 
+ template <uint block_size, typename KernelT, typename StorageT, typename VecT>
+ __forceinline__ __device__ void ReadIdx1(const StorageT* const input, const uint offset,
+@@ -260,7 +287,7 @@
+   if (idx.argsort != 0xffff) {  // 0xffff indicates the thread is not used.
+     unique = indices[indices[idx.argsort].target].unique;
+   }
+-  const cg::coalesced_group group = cg::labeled_partition(cg::coalesced_threads(), unique);
++  const cg::coalesced_group group = LabeledPartition(unique);
+ 
+ #pragma unroll
+   for (int i = 0; i < dim_target; i++) {
